@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Socket.IO Client Example</title>
+  <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+    }
+    .section {
+      margin: 20px 0;
+      padding: 20px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+    }
+    button {
+      padding: 10px 20px;
+      margin: 5px;
+      cursor: pointer;
+    }
+    #messages {
+      height: 300px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      padding: 10px;
+      margin: 10px 0;
+    }
+    .message {
+      padding: 5px;
+      margin: 5px 0;
+      background: #f0f0f0;
+      border-radius: 4px;
+    }
+    input {
+      padding: 8px;
+      margin: 5px;
+      width: 200px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Socket.IO Client Example</h1>
+  
+  <div class="section">
+    <h2>Connection</h2>
+    <input type="text" id="token" placeholder="Enter your JWT token" style="width: 400px;">
+    <br>
+    <button onclick="connect()">Connect</button>
+    <button onclick="disconnect()">Disconnect</button>
+    <p>Status: <span id="status">Disconnected</span></p>
+  </div>
+
+  <div class="section">
+    <h2>Messages</h2>
+    <div id="messages"></div>
+    <input type="text" id="recipientId" placeholder="Recipient User ID">
+    <input type="text" id="messageText" placeholder="Message">
+    <button onclick="sendMessage()">Send Message</button>
+  </div>
+
+  <div class="section">
+    <h2>Rooms</h2>
+    <input type="text" id="roomId" placeholder="Room ID">
+    <button onclick="joinRoom()">Join Room</button>
+    <button onclick="leaveRoom()">Leave Room</button>
+    <br>
+    <input type="text" id="roomMessage" placeholder="Room Message">
+    <button onclick="sendRoomMessage()">Send to Room</button>
+  </div>
+
+  <div class="section">
+    <h2>Typing Indicator</h2>
+    <input type="text" id="typingRecipient" placeholder="Recipient User ID">
+    <button onclick="startTyping()">Start Typing</button>
+    <button onclick="stopTyping()">Stop Typing</button>
+  </div>
+
+  <script>
+    let socket = null;
+
+    function addMessage(msg) {
+      const messagesDiv = document.getElementById('messages');
+      const messageEl = document.createElement('div');
+      messageEl.className = 'message';
+      messageEl.textContent = typeof msg === 'string' ? msg : JSON.stringify(msg);
+      messagesDiv.appendChild(messageEl);
+      messagesDiv.scrollTop = messagesDiv.scrollHeight;
+    }
+
+    function connect() {
+      const token = document.getElementById('token').value;
+      if (!token) {
+        alert('Please enter a JWT token');
+        return;
+      }
+
+      socket = io('http://localhost:3000', {
+        auth: { token: token }
+      });
+
+      socket.on('connect', () => {
+        document.getElementById('status').textContent = 'Connected';
+        addMessage('✅ Connected to server');
+      });
+
+      socket.on('connected', (data) => {
+        addMessage('Server says: ' + data.message);
+      });
+
+      socket.on('disconnect', () => {
+        document.getElementById('status').textContent = 'Disconnected';
+        addMessage('❌ Disconnected from server');
+      });
+
+      socket.on('receiveMessage', (data) => {
+        addMessage(`📨 Message from ${data.from}: ${data.message}`);
+      });
+
+      socket.on('notification', (data) => {
+        addMessage(`🔔 Notification: ${data.title} - ${data.message}`);
+      });
+
+      socket.on('userTyping', (data) => {
+        addMessage(`✍️ User ${data.from} is ${data.isTyping ? 'typing...' : 'stopped typing'}`);
+      });
+
+      socket.on('roomMessageReceived', (data) => {
+        addMessage(`🏠 Room ${data.roomId} - ${data.from}: ${data.message}`);
+      });
+
+      socket.on('onlineUsers', (users) => {
+        addMessage(`👥 Online users: ${users.length}`);
+      });
+
+      socket.on('error', (error) => {
+        addMessage(`❌ Error: ${error.message}`);
+      });
+    }
+
+    function disconnect() {
+      if (socket) {
+        socket.disconnect();
+        socket = null;
+      }
+    }
+
+    function sendMessage() {
+      if (!socket) {
+        alert('Please connect first');
+        return;
+      }
+
+      const to = document.getElementById('recipientId').value;
+      const message = document.getElementById('messageText').value;
+
+      if (!to || !message) {
+        alert('Please enter recipient and message');
+        return;
+      }
+
+      socket.emit('sendMessage', { to, message }, (response) => {
+        if (response.success) {
+          addMessage(`✅ Message sent successfully`);
+          document.getElementById('messageText').value = '';
+        } else {
+          addMessage(`❌ Failed to send: ${response.message}`);
+        }
+      });
+    }
+
+    function joinRoom() {
+      if (!socket) return;
+      const roomId = document.getElementById('roomId').value;
+      if (!roomId) return;
+
+      socket.emit('joinRoom', roomId, (response) => {
+        addMessage(response.message);
+      });
+    }
+
+    function leaveRoom() {
+      if (!socket) return;
+      const roomId = document.getElementById('roomId').value;
+      if (!roomId) return;
+
+      socket.emit('leaveRoom', roomId, (response) => {
+        addMessage(response.message);
+      });
+    }
+
+    function sendRoomMessage() {
+      if (!socket) return;
+      const roomId = document.getElementById('roomId').value;
+      const message = document.getElementById('roomMessage').value;
+      if (!roomId || !message) return;
+
+      socket.emit('roomMessage', { roomId, message }, (response) => {
+        if (response.success) {
+          addMessage(`✅ Room message sent`);
+          document.getElementById('roomMessage').value = '';
+        }
+      });
+    }
+
+    function startTyping() {
+      if (!socket) return;
+      const to = document.getElementById('typingRecipient').value;
+      if (!to) return;
+      socket.emit('typing', { to, isTyping: true });
+    }
+
+    function stopTyping() {
+      if (!socket) return;
+      const to = document.getElementById('typingRecipient').value;
+      if (!to) return;
+      socket.emit('typing', { to, isTyping: false });
+    }
+  </script>
+</body>
+</html>
